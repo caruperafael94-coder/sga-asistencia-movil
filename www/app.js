@@ -1,4 +1,4 @@
-// CONFIGURACIÓN SUPABASE (Coloca aquí tu URL y tu Anon/Public Key o clave dedicada)
+// CONFIGURACIÓN SUPABASE (Coloca aquí tu clave pública/anon de Supabase)
 const SUPABASE_URL = "https://ahgivdlqlytmzvutvvej.supabase.co";
 const SUPABASE_KEY = "sb_publishable_mE6a5e87JeRE5BOwDfBkgw_We1hYTj9";
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
@@ -6,6 +6,8 @@ const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 let horaIngresoDocente = null;
 let registrosActuales = {}; // { cedula: { nombre, estado, hora, metodo } }
 let html5QrCode = null;
+let ultimoCodigoLeido = "";
+let tiempoUltimoEscaneo = 0;
 
 // Monitor de conexión en tiempo real
 window.addEventListener("online", actualizarEstadoRed);
@@ -31,19 +33,60 @@ function cambiarModoLogin(modo) {
   document.getElementById("form-rep").classList.toggle("hidden", modo !== "representante");
 }
 
+// VER / OCULTAR CONTRASEÑA
+function togglePassword(inputId, btn) {
+  const inp = document.getElementById(inputId);
+  const esOculto = inp.type === "password";
+  inp.type = esOculto ? "text" : "password";
+  btn.textContent = esOculto ? "🙈" : "👁";
+}
+
+// SONIDOS NATIVOS SIN INTERNET (WEB AUDIO API)
+const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+function reproducirSonidoQR(tipo) {
+  if (audioCtx.state === "suspended") audioCtx.resume();
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+
+  const ahora = audioCtx.currentTime;
+  if (tipo === "ok") {
+    // Pitido doble agudo de confirmación
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(880, ahora);
+    osc.frequency.setValueAtTime(1320, ahora + 0.1);
+    gain.gain.setValueAtTime(0.3, ahora);
+    gain.gain.exponentialRampToValueAtTime(0.01, ahora + 0.25);
+    osc.start(ahora);
+    osc.stop(ahora + 0.25);
+    if (navigator.vibrate) navigator.vibrate(80);
+  } else {
+    // Zumbido grave de error
+    osc.type = "sawtooth";
+    osc.frequency.setValueAtTime(220, ahora);
+    osc.frequency.linearRampToValueAtTime(140, ahora + 0.35);
+    gain.gain.setValueAtTime(0.35, ahora);
+    gain.gain.exponentialRampToValueAtTime(0.01, ahora + 0.38);
+    osc.start(ahora);
+    osc.stop(ahora + 0.38);
+    if (navigator.vibrate) navigator.vibrate([150, 80, 150]);
+  }
+}
+
+// LOGIN DOCENTE (Normaliza V21363822 -> V-21363822 y soporta caché offline)
 async function loginDocente(e) {
   e.preventDefault();
   let rawUser = document.getElementById("doc-user").value.trim().toUpperCase();
   const pass = document.getElementById("doc-pass").value.trim();
 
-  // Normalizar formato de cédula: si escribe V21363822 lo convierte a V-21363822
   let cedulaFormateada = rawUser;
   if (/^[VE]\d+$/.test(rawUser)) {
     cedulaFormateada = rawUser[0] + "-" + rawUser.slice(1);
   }
 
   if (navigator.onLine) {
-    // Busca por cédula (con o sin guion) o por nombre completo
     const { data, error } = await sb
       .from("usuarios")
       .select("*")
@@ -71,24 +114,45 @@ async function loginDocente(e) {
   }
 }
 
+// DESCARGAR ESTUDIANTES DETECTANDO AUTOMÁTICAMENTE LOS NOMBRES DE COLUMNAS
 async function descargarCatalogoOffline() {
-  const { data: estudiantes } = await sb.from("estudiantes").select("cedula, apellidos_nombres, anio_nivel, seccion").eq("estatus", "activo");
-  if (estudiantes) {
-    localStorage.setItem("sga_estudiantes_cache", JSON.stringify(estudiantes));
+  const { data: estudiantes, error } = await sb.from("estudiantes").select("*");
+  if (error) {
+    alert("Error leyendo estudiantes: " + error.message);
+    return;
+  }
+  if (estudiantes && estudiantes.length > 0) {
+    const normalizados = estudiantes
+      .filter(e => !e.estatus || String(e.estatus).toLowerCase() === "activo")
+      .map(e => ({
+        cedula: String(e.cedula || e.cedula_estudiante || "").trim(),
+        nombre: e.apellidos_nombres || e.nombre_completo || `${e.apellidos || ""} ${e.nombres || ""}`.trim(),
+        anio: String(e.anio_nivel || e.anio || e.grado || e.curso || "Sin Año").trim(),
+        seccion: String(e.seccion || e.ambiente || "U").trim()
+      }))
+      .filter(e => e.cedula !== "");
+
+    localStorage.setItem("sga_estudiantes_cache", JSON.stringify(normalizados));
   }
 }
 
 function abrirPanelDocente(docente) {
   document.getElementById("view-login").classList.add("hidden");
   document.getElementById("view-docente").classList.remove("hidden");
-  document.getElementById("doc-nombre").textContent = docente.nombre_completo || docente.usuario;
+  document.getElementById("doc-nombre").textContent = docente.nombre_completo || docente.cedula;
 
   const estudiantes = JSON.parse(localStorage.getItem("sga_estudiantes_cache") || "[]");
-  const seccionesUnicas = [...new Set(estudiantes.map(e => `${e.anio_nivel}|${e.seccion}`))];
+  const seccionesUnicas = [...new Set(estudiantes.map(e => `${e.anio}|${e.seccion}`))].sort();
   const sel = document.getElementById("sel-seccion");
+
+  if (seccionesUnicas.length === 0) {
+    sel.innerHTML = `<option value="">Sin estudiantes activos en Supabase</option>`;
+    return;
+  }
+
   sel.innerHTML = seccionesUnicas.map(s => {
     const [anio, sec] = s.split("|");
-    return `<option value="${s}">${anio} - Sección ${sec}</option>`;
+    return `<option value="${s}">${anio} - Sección/Ambiente ${sec}</option>`;
   }).join("");
   cargarEstudiantesSeccion();
 }
@@ -98,17 +162,18 @@ function cargarEstudiantesSeccion() {
   if (!val) return;
   const [anio, sec] = val.split("|");
   const estudiantes = JSON.parse(localStorage.getItem("sga_estudiantes_cache") || "[]");
-  const filtrados = estudiantes.filter(e => e.anio_nivel === anio && e.seccion === sec);
+  const filtrados = estudiantes.filter(e => e.anio === anio && e.seccion === sec);
 
   registrosActuales = {};
   filtrados.forEach(est => {
-    registrosActuales[est.cedula] = { nombre: est.apellidos_nombres, estado: "I", hora: null, metodo: "MANUAL" };
+    registrosActuales[est.cedula] = { nombre: est.nombre, estado: "I", hora: null, metodo: "MANUAL" };
   });
   renderizarListaAlumnos();
 }
 
 // BOTÓN: "YA ESTOY EN CLASE" (Sella inicio y calcula +10 min de tolerancia estudiantil)
 function iniciarClasePresencial() {
+  if (audioCtx.state === "suspended") audioCtx.resume();
   horaIngresoDocente = new Date();
   const limite = new Date(horaIngresoDocente.getTime() + 10 * 60000);
 
@@ -133,23 +198,35 @@ function iniciarCamaraQR() {
 }
 
 function procesarLecturaQR(texto) {
-  // Formato generado por el SGA: SGA-NF|CEDULA
+  const ahoraMs = Date.now();
+  if (texto === ultimoCodigoLeido && (ahoraMs - tiempoUltimoEscaneo) < 2500) return;
+  ultimoCodigoLeido = texto;
+  tiempoUltimoEscaneo = ahoraMs;
+
   const cedula = texto.includes("|") ? texto.split("|")[1].trim() : texto.trim();
+
   if (!registrosActuales[cedula]) {
-    document.getElementById("ultimo-escaneo").textContent = `⚠ Carnet (${cedula}) no pertenece a esta sección.`;
+    reproducirSonidoQR("error");
+    const box = document.getElementById("ultimo-escaneo");
+    box.style.background = "#fee2e2";
+    box.style.color = "#991b1b";
+    box.textContent = `❌ ERROR: Carnet (${cedula}) no pertenece a esta sección.`;
     return;
   }
 
   const ahora = new Date();
   const diffMin = Math.floor((ahora - horaIngresoDocente) / 60000);
-  const estado = diffMin <= 10 ? "P" : "R"; // Más de 10 min después del profesor = Retardo
+  const estado = diffMin <= 10 ? "P" : "R";
 
   registrosActuales[cedula].estado = estado;
   registrosActuales[cedula].hora = ahora.toISOString();
   registrosActuales[cedula].metodo = "QR";
 
-  document.getElementById("ultimo-escaneo").textContent =
-    `✔ ${registrosActuales[cedula].nombre} → ${estado === "P" ? "PRESENTE" : "RETARDO (" + diffMin + " min)"}`;
+  reproducirSonidoQR("ok");
+  const box = document.getElementById("ultimo-escaneo");
+  box.style.background = "#dcfce7";
+  box.style.color = "#166534";
+  box.textContent = `✔ ${registrosActuales[cedula].nombre} → ${estado === "P" ? "PRESENTE" : "RETARDO (" + diffMin + " min)"}`;
   renderizarListaAlumnos();
 }
 
@@ -179,7 +256,7 @@ async function finalizarYGuardarPase() {
 
   const paquete = {
     fecha: new Date().toISOString().split("T")[0],
-    usuario_id: docente.usuario,
+    usuario_id: docente.cedula || docente.usuario,
     asignatura_id: asignatura,
     anio_nivel,
     seccion,
@@ -250,7 +327,6 @@ async function sincronizarColaOffline() {
 async function loginRepresentante(e) {
   e.preventDefault();
   const cedRep = document.getElementById("rep-cedula").value.trim();
-  const cedEst = document.getElementById("est-cedula").value.trim();
 
   const { data: alertas } = await sb.from("notificaciones_app")
     .select("*")

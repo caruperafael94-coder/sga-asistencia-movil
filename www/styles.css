@@ -40,3 +40,9 @@ button { cursor: pointer; border: none; border-radius: 8px; font-weight: 600; }
 .pill.P { background: #dcfce7; color: #166534; }
 .pill.R { background: #fef3c7; color: #92400e; }
 .pill.I { background: #fee2e2; color: #991b1b; }
+.pass-wrapper { position: relative; display: flex; align-items: center; }
+.pass-wrapper input { padding-right: 44px; }
+.btn-eye {
+  position: absolute; right: 6px; background: transparent;
+  font-size: 18px; padding: 6px 8px; color: #475569;
+}

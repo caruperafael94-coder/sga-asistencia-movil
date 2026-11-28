@@ -22,10 +22,33 @@
 
   <!-- PANTALLA 1: LOGIN DUAL -->
   <main id="view-login" class="container">
-    <div class="tabs-login">
-      <button id="tab-docente" class="tab active" onclick="cambiarModoLogin('docente')">Docente / Personal</button>
-      <button id="tab-rep" class="tab" onclick="cambiarModoLogin('representante')">Representante</button>
-    </div>
+    <!-- Formulario Docente -->
+    <form id="form-docente" class="card" onsubmit="loginDocente(event)">
+      <h2>Acceso Institucional</h2>
+      <label>Usuario o Cédula</label>
+      <input type="text" id="doc-user" required placeholder="Ej: V-21363822" />
+      <label>Contraseña</label>
+      <div class="pass-wrapper">
+        <input type="password" id="doc-pass" required placeholder="••••••••" />
+        <button type="button" class="btn-eye" onclick="togglePassword('doc-pass', this)">👁</button>
+      </div>
+      <button type="submit" class="btn-primary">Ingresar al Aula</button>
+    </form>
+
+    <!-- Formulario Representante -->
+    <form id="form-rep" class="card hidden" onsubmit="loginRepresentante(event)">
+      <h2>Portal de Representantes</h2>
+      <label>Cédula del Representante</label>
+      <input type="text" id="rep-cedula" required placeholder="Ej: V-14567890" />
+      <label>Cédula del Estudiante</label>
+      <input type="text" id="est-cedula" required placeholder="Para validar vínculo" />
+      <label>PIN de Acceso (4 dígitos)</label>
+      <div class="pass-wrapper">
+        <input type="password" id="rep-pin" maxlength="6" required placeholder="Crea o ingresa tu PIN" />
+        <button type="button" class="btn-eye" onclick="togglePassword('rep-pin', this)">👁</button>
+      </div>
+      <button type="submit" class="btn-primary">Consultar Asistencia</button>
+    </form>
 
     <!-- Formulario Docente -->
     <form id="form-docente" class="card" onsubmit="loginDocente(event)">
