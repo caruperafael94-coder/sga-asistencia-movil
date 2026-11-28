@@ -31,21 +31,39 @@ function cambiarModoLogin(modo) {
   document.getElementById("form-rep").classList.toggle("hidden", modo !== "representante");
 }
 
-// LOGIN DOCENTE (Con soporte caché offline si ya inició sesión antes)
 async function loginDocente(e) {
   e.preventDefault();
-  const user = document.getElementById("doc-user").value.trim();
+  let rawUser = document.getElementById("doc-user").value.trim().toUpperCase();
   const pass = document.getElementById("doc-pass").value.trim();
 
+  // Normalizar formato de cédula: si escribe V21363822 lo convierte a V-21363822
+  let cedulaFormateada = rawUser;
+  if (/^[VE]\d+$/.test(rawUser)) {
+    cedulaFormateada = rawUser[0] + "-" + rawUser.slice(1);
+  }
+
   if (navigator.onLine) {
-    const { data, error } = await sb.from("usuarios").select("*").eq("usuario", user).single();
-    if (error || !data) return alert("Usuario no encontrado.");
-    localStorage.setItem("sga_sesion_docente", JSON.stringify(data));
+    // Busca por cédula (con o sin guion) o por nombre completo
+    const { data, error } = await sb
+      .from("usuarios")
+      .select("*")
+      .or(`cedula.eq.${cedulaFormateada},cedula.eq.${rawUser},nombre_completo.ilike.${rawUser}`)
+      .limit(1);
+
+    if (error) {
+      return alert("Error de conexión o permisos RLS en Supabase: " + error.message);
+    }
+    if (!data || data.length === 0) {
+      return alert(`Usuario no encontrado (${cedulaFormateada}). Verifica que exista en la tabla usuarios.`);
+    }
+
+    const usuarioEncontrado = data[0];
+    localStorage.setItem("sga_sesion_docente", JSON.stringify(usuarioEncontrado));
     await descargarCatalogoOffline();
-    abrirPanelDocente(data);
+    abrirPanelDocente(usuarioEncontrado);
   } else {
     const cached = JSON.parse(localStorage.getItem("sga_sesion_docente") || "null");
-    if (cached && cached.usuario === user) {
+    if (cached && (cached.cedula === cedulaFormateada || cached.cedula === rawUser)) {
       abrirPanelDocente(cached);
     } else {
       alert("Sin conexión: debes iniciar sesión una primera vez con internet para descargar las listas.");
