@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>SGA Asistencia - Narciso Fragachán</title>
+  <link rel="stylesheet" href="styles.css" />
+  <!-- Librerías ligeras desde CDN (en producción se pueden cachear offline) -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <h1>C.E. Narciso Fragachán</h1>
+      <span id="status-red" class="badge online">● En línea</span>
+    </div>
+    <button id="btn-sync" class="btn-sync hidden" onclick="sincronizarColaOffline()">
+      ↻ Sincronizar (<span id="cola-count">0</span>)
+    </button>
+  </header>
+
+  <!-- PANTALLA 1: LOGIN DUAL -->
+  <main id="view-login" class="container">
+    <div class="tabs-login">
+      <button id="tab-docente" class="tab active" onclick="cambiarModoLogin('docente')">Docente / Personal</button>
+      <button id="tab-rep" class="tab" onclick="cambiarModoLogin('representante')">Representante</button>
+    </div>
+
+    <!-- Formulario Docente -->
+    <form id="form-docente" class="card" onsubmit="loginDocente(event)">
+      <h2>Acceso Institucional</h2>
+      <label>Usuario o Cédula</label>
+      <input type="text" id="doc-user" required placeholder="Ej: V12345678" />
+      <label>Contraseña</label>
+      <input type="password" id="doc-pass" required placeholder="••••••••" />
+      <button type="submit" class="btn-primary">Ingresar al Aula</button>
+    </form>
+
+    <!-- Formulario Representante -->
+    <form id="form-rep" class="card hidden" onsubmit="loginRepresentante(event)">
+      <h2>Portal de Representantes</h2>
+      <label>Cédula del Representante</label>
+      <input type="text" id="rep-cedula" required placeholder="Ej: V14567890" />
+      <label>Cédula del Estudiante</label>
+      <input type="text" id="est-cedula" required placeholder="Para validar vínculo" />
+      <label>PIN de Acceso (4 dígitos)</label>
+      <input type="password" id="rep-pin" maxlength="6" required placeholder="Crea o ingresa tu PIN" />
+      <button type="submit" class="btn-primary">Consultar Asistencia</button>
+    </form>
+  </main>
+
+  <!-- PANTALLA 2: PANEL DOCENTE Y ESCÁNER QR -->
+  <main id="view-docente" class="container hidden">
+    <div class="card">
+      <div class="row-between">
+        <strong id="doc-nombre">Docente</strong>
+        <button class="btn-small" onclick="cerrarSesion()">Salir</button>
+      </div>
+      <label>Seleccionar Año y Sección</label>
+      <select id="sel-seccion" onchange="cargarEstudiantesSeccion()"></select>
+      <label>Asignatura / Bloque</label>
+      <input type="text" id="inp-asignatura" placeholder="Ej: Física - Bloque 1" />
+
+      <div id="box-inicio-clase" class="alert-box">
+        <p>Presiona al entrar al salón. Los alumnos tendrán <strong>10 min</strong> tras tu ingreso antes de marcar Retardo.</p>
+        <button class="btn-success" onclick="iniciarClasePresencial()">✔ Ya estoy en clase (Iniciar Pase)</button>
+      </div>
+
+      <div id="box-clase-activa" class="active-session hidden">
+        <p><strong>Ingreso registrado:</strong> <span id="lbl-hora-docente">--:--</span></p>
+        <p><strong>Límite sin retardo:</strong> <span id="lbl-hora-limite">--:--</span></p>
+      </div>
+    </div>
+
+    <!-- Escáner QR -->
+    <div id="panel-escaner" class="card hidden">
+      <h3>Escáner de Carnet QR</h3>
+      <div id="reader" style="width: 100%;"></div>
+      <div id="ultimo-escaneo" class="scan-feedback">Esperando lectura de carnet...</div>
+
+      <h4>Lista de Sección (Pase Manual / Estado)</h4>
+      <div id="lista-alumnos" class="student-list"></div>
+      <button class="btn-primary" onclick="finalizarYGuardarPase()">Guardar y Cerrar Bloque</button>
+    </div>
+  </main>
+
+  <!-- PANTALLA 3: PORTAL REPRESENTANTE -->
+  <main id="view-representante" class="container hidden">
+    <div class="card">
+      <div class="row-between">
+        <strong id="rep-nombre">Representante</strong>
+        <button class="btn-small" onclick="cerrarSesion()">Salir</button>
+      </div>
+      <p class="subtitle">Alertas de inasistencia, retardos y resumen diario</p>
+      <div id="lista-notificaciones" class="notif-list"></div>
+    </div>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

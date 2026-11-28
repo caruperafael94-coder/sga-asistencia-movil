@@ -1,0 +1,8 @@
+{
+  "appId": "ve.edu.narcisofragachan.asistencia",
+  "appName": "SGA Asistencia NF",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  }
+}
